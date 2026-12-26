@@ -64,7 +64,7 @@ pub fn mtime(m: &std::fs::Metadata) -> i64 { m.modified().map(unix).unwrap_or(0)
 pub fn unix(t: SystemTime) -> i64 { match t.duration_since(UNIX_EPOCH) { Ok(d) => d.as_secs() as i64, Err(e) => -(e.duration().as_secs() as i64) } }
 
 fn has(list: &str, e: &str) -> bool { !e.is_empty() && list.split(' ').any(|x| x == e) }
-const IMG: &str = ".jpg .jpeg .jpe .jfif .png .gif .bmp .webp .ico .avif .heic .heif .tif .tiff .dng .cr2 .cr3 .nef .arw .orf .rw2 .psd";
+const IMG: &str = ".jpg .jpeg .jpe .jfif .png .gif .bmp .webp .ico .avif .heic .heif .tif .tiff .dng .cr2 .cr3 .nef .arw .orf .rw2 .psd .psb";
 const VID: &str = ".mp4 .mkv .avi .mov .wmv .webm .flv .m4v .mpg .mpeg .ts .3gp .vob";
 const AUD: &str = ".mp3 .wav .flac .ogg .m4a .aac .wma .opus .mid .midi .ape";
 const ARC: &str = ".zip .7z .rar .tar .gz .tgz .bz2 .tbz2 .xz .txz .cbz .cbr .jar";
@@ -78,7 +78,7 @@ pub fn is_media(e: &str) -> bool { has(IMG, e) || has(VID, e) || has(AUD, e) }
 pub fn is_archive(p: &str) -> bool { has(ARC, &ext_of(p)) && !zipped_book(p) }
 pub fn opens_inside(p: &str) -> bool { let e = ext_of(p); has(IMG, &e) || has(BOOK, &e) || has(TXT, &e) || zipped_book(p) }
 /// Открывается ли файл двойным щелчком прямо в программе: у фото своя настройка, у книг и текста своя.
-pub fn goes_inside(p: &str) -> bool { opens_inside(p) && if is_image(p) { !crate::settings::photo_system() } else if has(TXT, &ext_of(p)) { !crate::settings::text_system() } else { st().open_inside } }
+pub fn goes_inside(p: &str) -> bool { opens_inside(p) && !crate::psd::is(p) && if is_image(p) { !crate::settings::photo_system() } else if has(TXT, &ext_of(p)) { !crate::settings::text_system() } else { st().open_inside } }
 pub fn can_preview(p: &str) -> bool { opens_inside(p) || has(CODE, &ext_of(p)) }
 
 pub mod fmt {
