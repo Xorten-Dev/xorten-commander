@@ -28,6 +28,8 @@ impl Pane {
         if let Some(n) = select { if let Some(k) = self.items.iter().position(|x| x.name == n || x.path == n) { self.select(k); self.ensure = Some(k); } }
     }
     pub fn select(&mut self, k: usize) { self.sel.fill(false); if k < self.sel.len() { self.sel[k] = true; self.focus = Some(k); self.anchor = k; } self.sel_changed(); }
+    /// Убирает из результатов поиска один файл, выбор остальных сохраняется.
+    pub fn drop_path(&mut self, p: &str) { let Some(k) = self.items.iter().position(|x| x.path == p) else { return }; self.items.remove(k); if k < self.sel.len() { self.sel.remove(k); } self.focus = self.focus.and_then(|f| if f > k { Some(f - 1) } else if f == k { None } else { Some(f) }); }
     pub fn select_path(&mut self, p: &str) { if let Some(k) = self.items.iter().position(|x| x.path == p) { self.select(k); self.ensure = Some(k); } }
     pub fn clear(&mut self) { self.sel.fill(false); self.sel_changed(); }
     pub fn select_all(&mut self) { self.sel.fill(true); self.sel_changed(); }
