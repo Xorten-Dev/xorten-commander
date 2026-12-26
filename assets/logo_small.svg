@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><defs>
+<linearGradient id="fb" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#D9A24E"/><stop offset="1" stop-color="#8A5A20"/></linearGradient>
+<linearGradient id="ff" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#FFE9A8"/><stop offset=".5" stop-color="#F3BE55"/><stop offset="1" stop-color="#C98A2C"/></linearGradient>
+<linearGradient id="nv" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#6C8CF0"/><stop offset="1" stop-color="#2C47AE"/></linearGradient>
+<linearGradient id="bl" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#C6D8FF"/><stop offset="1" stop-color="#6F93F2"/></linearGradient>
+<linearGradient id="or" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#FFC861"/><stop offset="1" stop-color="#E06A12"/></linearGradient>
+<linearGradient id="pp" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9CEDD"/></linearGradient>
+<linearGradient id="gy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F4F5F8"/><stop offset="1" stop-color="#969CAE"/></linearGradient>
+<linearGradient id="gn" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#8BE37A"/><stop offset="1" stop-color="#17803A"/></linearGradient>
+</defs><path d="M5,16 L17,3 H61 L49,16 Z" fill="url(#bl)" stroke="#17171F" stroke-width="3.4" stroke-linejoin="round" /><path d="M49,16 L61,3 V47 L49,61 Z" fill="#27398C" stroke="#17171F" stroke-width="3.4" stroke-linejoin="round" /><path d="M5,16 H49 V61 H5 Z" fill="url(#nv)" stroke="#17171F" stroke-width="3.4" stroke-linejoin="round" /><path d="M11,20 H43 V34 H11 Z" fill="url(#gy)" stroke="#17171F" stroke-width="2.6" /><path d="M3,38 H51 V56 H3 Z" fill="url(#ff)" stroke="#17171F" stroke-width="3.4" stroke-linejoin="round" /><path d="M18,47 H36" stroke="#17171F" stroke-width="6"/></svg>
