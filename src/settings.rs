@@ -10,8 +10,8 @@ cfg!(Settings {
     version: u32 = 0, lang: String = "en".into(), skin: String = "modern".into(), dark: bool = true, font_scale: f32 = 1.0, font: String = String::new(), font_size: f32 = 0.0, win_text: bool = false, pane_count: usize = 2, square: bool = false,
     row_ratios: Vec<f32> = vec![1.0; 4], grid_ratios: Vec<f32> = vec![1.0; 6], side_width: f32 = 220.0, side_locked: bool = false, side_scale: f32 = 1.0,
     panes: Vec<PaneCfg> = vec![], side: Vec<Side> = vec![], favorites: Vec<Fav> = vec![], col_widths: Vec<f32> = vec![84.0, 126.0, 120.0, 200.0],
-    show_hidden: bool = false, hidden_dirs: HashMap<String, bool> = HashMap::new(), hover_tip: bool = true, icon_set: u8 = 0, show_ext: bool = true, ask_on_drop: bool = true, confirm_delete: bool = true, open_inside: bool = true, photo_system: Option<bool> = None, view_part: f32 = 0.0, full_row: bool = false,
-    preview_pane: i32 = -1, last_preview_pane: i32 = 1, new_pane: String = "::pc".into(), reader_font: f32 = 17.0, read_pos: HashMap<String, f64> = HashMap::new(),
+    show_hidden: bool = false, hidden_dirs: HashMap<String, bool> = HashMap::new(), hover_tip: bool = true, icon_set: u8 = 0, show_ext: bool = true, ask_on_drop: bool = true, confirm_delete: bool = true, open_inside: bool = true, photo_system: Option<bool> = None, text_system: Option<bool> = None, archive_system: bool = false, view_part: f32 = 0.0, full_row: bool = false,
+    preview_pane: i32 = -1, last_preview_pane: i32 = 1, new_pane: String = "::pc".into(), reader_font: f32 = 17.0, read_pos: HashMap<String, f64> = HashMap::new(), jump_list: bool = true, zebra: f32 = 1.0, visits: HashMap<String, (f64, i64)> = HashMap::new(),
     win: Option<[f32; 4]> = None, max: bool = false,
 });
 pub const SIDE: [&str; 10] = ["desktop", "downloads", "documents", "pictures", "music", "videos", "fav", "pc", "net", "bin"];
@@ -25,6 +25,13 @@ pub fn set_en(v: bool) { EN.store(v, std::sync::atomic::Ordering::Relaxed); }
 pub fn edit(f: impl FnOnce(&mut Settings)) { let mut g = S.write().unwrap(); f(Arc::make_mut(&mut g)); set_en(g.lang != "ru"); }
 /// Показывать ли скрытое в этой папке: своя отметка папки важнее общей настройки.
 pub fn hidden_in(d: &str) -> bool { let s = st(); if s.hidden_dirs.is_empty() { return s.show_hidden; } s.hidden_dirs.get(&crate::guard::norm(d).to_lowercase()).copied().unwrap_or(s.show_hidden) }
+/// Отмечает, что человек побывал в папке. Старые посещения постепенно теряют вес: за две недели вдвое.
+pub fn visit(d: &str) { let now = chrono::Utc::now().timestamp(); edit(|s| { let k = crate::guard::norm(d); let old = s.visits.keys().find(|x| crate::guard::same(x, &k)).cloned().unwrap_or(k); let v = s.visits.entry(old).or_insert((0.0, now)); *v = (weight(*v, now) + 1.0, now); if s.visits.len() > 200 { let mut l: Vec<_> = s.visits.iter().map(|(k, v)| (k.clone(), weight(*v, now))).collect(); l.sort_by(|a, b| a.1.total_cmp(&b.1)); for (k, _) in l.into_iter().take(50) { s.visits.remove(&k); } } }); }
+fn weight(v: (f64, i64), now: i64) -> f64 { v.0 * 0.5f64.powf((now - v.1).max(0) as f64 / (14.0 * 86400.0)) }
+/// Частые папки, самые нужные первыми.
+pub fn frequent(n: usize) -> Vec<String> { let now = chrono::Utc::now().timestamp(); let s = st(); let mut l: Vec<_> = s.visits.iter().map(|(k, v)| (k.clone(), weight(*v, now))).collect(); l.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0))); l.into_iter().map(|x| x.0).take(n).collect() }
+/// То же для простых текстовых файлов.
+pub fn text_system() -> bool { let s = st(); s.text_system.unwrap_or(!s.open_inside) }
 /// Открывать ли фото программой, выбранной в Windows, а не своим просмотром.
 pub fn photo_system() -> bool { let s = st(); s.photo_system.unwrap_or(!s.open_inside) }
 pub fn dir() -> PathBuf { let b = if crate::sys::WIN { std::env::var("APPDATA") } else { std::env::var("XDG_CONFIG_HOME").or_else(|_| std::env::var("HOME").map(|h| h + "/.config")) }; PathBuf::from(b.unwrap_or(".".into())).join("XORTEN COMMANDER") }
@@ -35,7 +42,7 @@ pub fn load() { let f = dir().join("settings.json"); let mut s = Settings::defau
 pub fn save() -> Result<(), String> { let d = dir(); let r = (|| { std::fs::create_dir_all(&d)?; let t = d.join("settings.tmp"); std::fs::write(&t, serde_json::to_vec_pretty(&*st())?)?; std::fs::rename(&t, d.join("settings.json")) })(); r.map_err(|e: std::io::Error| e.to_string()) }
 impl Settings {
     fn fix(&mut self) {
-        self.pane_count = self.pane_count.clamp(2, 4); self.font_size = if self.font_size >= 9.0 && self.font_size <= 20.0 { self.font_size } else { 0.0 }; self.side_scale = if self.side_scale.is_finite() { self.side_scale.clamp(0.7, 1.6) } else { 1.0 }; self.font_scale = if self.font_scale.is_finite() { self.font_scale.clamp(0.7, 1.6) } else { 1.0 }; self.reader_font = self.reader_font.clamp(10.0, 40.0); self.side_width = self.side_width.clamp(120.0, 500.0);
+        self.pane_count = self.pane_count.clamp(2, 4); self.zebra = if self.zebra.is_finite() { self.zebra.clamp(0.0, 3.0) } else { 1.0 }; self.font_size = if self.font_size >= 9.0 && self.font_size <= 20.0 { self.font_size } else { 0.0 }; self.side_scale = if self.side_scale.is_finite() { self.side_scale.clamp(0.7, 1.6) } else { 1.0 }; self.font_scale = if self.font_scale.is_finite() { self.font_scale.clamp(0.7, 1.6) } else { 1.0 }; self.reader_font = self.reader_font.clamp(10.0, 40.0); self.side_width = self.side_width.clamp(120.0, 500.0);
         for (i, s) in ["::pc", "::desktop", "::downloads", "::documents"].iter().enumerate() { if self.panes.len() <= i { self.panes.push(PaneCfg { start: s.to_string(), last: s.to_string(), ..Default::default() }); } } self.panes.truncate(4);
         if self.version < 2 { for p in &mut self.panes { p.pc_view = 3; } self.version = 2; } for p in &mut self.panes { p.view = p.view.min(3); p.pc_view = p.pc_view.min(3); }
         let bad = |v: &Vec<f32>, n: usize| v.len() != n || v.iter().any(|x| !(*x > 0.05 && x.is_finite())); if bad(&self.row_ratios, 4) { self.row_ratios = vec![1.0; 4]; } if bad(&self.grid_ratios, 6) { self.grid_ratios = vec![1.0; 6]; } if bad(&self.col_widths, 4) { self.col_widths = Settings::default().col_widths; }

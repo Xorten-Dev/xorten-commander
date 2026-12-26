@@ -20,7 +20,9 @@ thread_local! { static LIST: std::cell::Cell<bool> = const { std::cell::Cell::ne
 /// Пока жив этот знак, текст рисуется шрифтом списка файлов. Остальная программа выбранный шрифт не берёт.
 pub struct ListFont(bool); impl Drop for ListFont { fn drop(&mut self) { LIST.set(self.0); } }
 pub fn list_font() -> ListFont { ListFont(LIST.replace(true)) }
-pub fn sk() -> Skin { let mut s = SK.read().unwrap().unwrap_or_else(|| make("modern", true)); if LIST.get() { let c = crate::settings::st(); if c.font_size > 0.0 { s.f = c.font_size; } else if !win_text() && s.id == 0 { s.f = 13.5; } s.row = s.row.max((s.f * 1.65).round()); } s }
+pub fn sk() -> Skin { let mut s = SK.read().unwrap().unwrap_or_else(|| make("modern", true)); if LIST.get() { let c = crate::settings::st(); if c.font_size > 0.0 { s.f = c.font_size; } else if !win_text() && s.id == 0 { s.f = 13.5; } s.row = s.row.max((s.f * 1.65).round());
+    // заметность полос: 0 — их нет, 1 — как задумано в стиле, 3 — втрое сильнее
+    let (a, b) = (if s.retro() { s.field } else { s.panel }.to_array(), s.alt.to_array()); let m = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * c.zebra).round().clamp(0.0, 255.0) as u8; s.alt = Color32::from_rgb(m(0), m(1), m(2)); } s }
 impl Skin {
     pub fn retro(&self) -> bool { self.id == 1 } pub fn tui(&self) -> bool { self.id == 2 } pub fn cr(&self) -> CornerRadius { CornerRadius::same(self.r as u8) } pub fn crs(&self) -> CornerRadius { CornerRadius::same((self.r * 0.7) as u8) }
     pub fn fam(&self, bold: bool) -> FontFamily { let l = LIST.get(); FontFamily::Name(match (self.id, bold) { (1, false) if l => "lr", (1, true) if l => "lrb", (2, false) if l => "lc", (2, true) if l => "lcb", (_, false) if l => "lm", _ if l => "lmb", (1, false) => "r", (1, true) => "rb", (2, false) => "c", (2, true) => "cb", (_, false) => "m", _ => "mb" }.into()) } }

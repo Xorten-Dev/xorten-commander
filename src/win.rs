@@ -119,6 +119,19 @@ pub fn shell_menu(back: Option<&str>, l: &[String], ours: &[NI], px: i32, owner:
 }
 /// Куда ведёт ярлык .lnk. Сам ярлык при этом не чинится и ничего не спрашивает.
 pub fn link_target(p: &str) -> Option<String> { com(); unsafe { let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?; let f: IPersistFile = l.cast().ok()?; f.Load(pc(&w(p)), STGM_READ).ok()?; let mut b = [0u16; 1024]; l.GetPath(&mut b, ptr::null_mut(), 0).ok()?; let s = s16(&b); (!s.is_empty()).then_some(s) } }
+/// Похожа ли картинка на обычную жёлтую папку Windows того же размера.
+pub fn plain_folder(i: &(Vec<u8>, usize, usize), size: i32) -> bool {
+    static C: std::sync::Mutex<Vec<(i32, Option<(Vec<u8>, usize, usize)>)>> = std::sync::Mutex::new(vec![]); let old = C.lock().unwrap().iter().find(|x| x.0 == size).map(|x| x.1.clone());
+    let p = match old { Some(p) => p, None => { let p = image(&format!(r"{}\System32", std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())), size, true, false); C.lock().unwrap().push((size, p.clone())); p } };
+    let Some(p) = p else { return false }; if (p.1, p.2) != (i.1, i.2) { return false; } let d: u64 = p.0.chunks_exact(4).zip(i.0.chunks_exact(4)).map(|(a, b)| if a[3] < 16 && b[3] < 16 { 0 } else { (0..4).map(|k| a[k].abs_diff(b[k]) as u64).sum() }).sum(); d < p.0.len() as u64 * 6
+}
+/// Значок файла прежним способом: на случай, когда новый ничего не дал.
+pub fn small_icon(p: &str) -> Option<(Vec<u8>, usize, usize)> { com(); unsafe {
+    let mut f = SHFILEINFOW::default(); if SHGetFileInfoW(pc(&w(p)), Default::default(), Some(&mut f), size_of::<SHFILEINFOW>() as u32, SHGFI_ICON) == 0 || f.hIcon.is_invalid() { return None; } let mut i = ICONINFO::default(); let ok = GetIconInfo(f.hIcon, &mut i).is_ok(); let _ = DestroyIcon(f.hIcon); if !ok { return None; }
+    let r = (|| { let mut b = BITMAP::default(); if GetObjectW(i.hbmColor.into(), size_of::<BITMAP>() as i32, Some(&mut b as *mut _ as _)) == 0 { return None; } let (bw, bh) = (b.bmWidth, b.bmHeight.abs()); let read = |h: HBITMAP| { let mut px = vec![0u8; (bw * bh * 4) as usize]; let mut bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: 40, biWidth: bw, biHeight: -bh, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() }; let dc = GetDC(None); let n = GetDIBits(dc, h, 0, bh as u32, Some(px.as_mut_ptr() as _), &mut bi, DIB_RGB_COLORS); ReleaseDC(None, dc); (n != 0).then_some(px) };
+        let mut px = read(i.hbmColor)?; let plain = px.chunks_exact(4).all(|c| c[3] == 0); let mask = if plain { read(i.hbmMask) } else { None }; for (k, c) in px.chunks_exact_mut(4).enumerate() { c.swap(0, 2); if plain { c[3] = if mask.as_ref().is_some_and(|m| m[k * 4] != 0) { 0 } else { 255 }; } } if px.chunks_exact(4).filter(|c| c[3] > 16).count() < px.len() / 4 * 15 / 100 { return None; } Some((px, bw as usize, bh as usize)) })();
+    let _ = DeleteObject(i.hbmColor.into()); let _ = DeleteObject(i.hbmMask.into()); r
+} }
 /// Есть ли у ярлыка на папку свой значок: заданный в самом ярлыке или у папки, на которую он ведёт.
 pub fn link_icon(p: &str, target: &str) -> bool {
     com(); let own = (|| unsafe { let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?; let f: IPersistFile = l.cast().ok()?; f.Load(pc(&w(p)), STGM_READ).ok()?; let mut b = [0u16; 1024]; let mut n = 0; l.GetIconLocation(&mut b, &mut n).ok()?; let s = s16(&b).to_lowercase(); Some(!s.is_empty() && !(s.ends_with("shell32.dll") && matches!(n, 3 | 4 | -4 | -5)) && !(s.ends_with("imageres.dll") && matches!(n, 3 | 4 | -3))) })().unwrap_or(false);
@@ -211,4 +224,30 @@ pub fn glyph(q: &egui::epaint::text::GlyphRasterizerRequest<'_>, own: &str, ligh
         let (w1, h1) = (b.0 - a.0 + 1, b.1 - a.1 + 1); let mut v = Vec::with_capacity((w1 * h1) as usize); for y in a.1..=b.1 { for x in a.0..=b.0 { let c = (all[(y * g.w + x) as usize] ^ back) & 0x00FF_FFFF; v.push(Color32::from_rgba_premultiplied((c >> 16) as u8, (c >> 8) as u8, c as u8, 0)); } }
         Some(RasterizedGlyph { bitmap: GlyphBitmap { image: ColorImage::new([w1 as usize, h1 as usize], v), offset_px: egui::vec2((a.0 - ox) as f32, (a.1 - oy) as f32), is_color: false }, advance_px: adv })
     })
+}
+
+// ---------- меню программы на панели задач ----------
+use windows::Win32::{System::Com::StructuredStorage::PROPVARIANT, UI::Shell::PropertiesSystem::IPropertyStore};
+/// Значок для папки в этом меню: свой у папки, стандартный у «Загрузок» и других, иначе жёлтая папка.
+fn dir_icon(p: &str) -> (String, i32) {
+    let mut f = SHFILEINFOW::default(); if unsafe { SHGetFileInfoW(pc(&w(p)), Default::default(), Some(&mut f), size_of::<SHFILEINFOW>() as u32, SHGFI_ICONLOCATION) } != 0 { let s = s16(&f.szDisplayName); if !s.is_empty() { return (s, f.iIcon); } }
+    for (id, n) in [("desktop", -183), ("downloads", -184), ("documents", -112), ("pictures", -113), ("music", -108), ("videos", -189)] { if crate::sys::known(id).is_some_and(|k| crate::guard::same(&k, p)) { return ("imageres.dll".into(), n); } }
+    ("shell32.dll".into(), if crate::guard::is_root(p) { 8 } else { 3 })
+}
+fn jump_item(exe: &str, args: &str, title: &str, tip: &str, icon: (String, i32)) -> Result<IShellLinkW> { unsafe {
+    let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?; l.SetPath(pc(&w(exe)))?; l.SetArguments(pc(&w(args)))?; l.SetDescription(pc(&w(tip)))?; l.SetIconLocation(pc(&w(&icon.0)), icon.1)?;
+    let s: IPropertyStore = l.cast()?; let k = PROPERTYKEY { fmtid: GUID::from_u128(0xF29F85E0_4FF9_1068_AB91_08002B27B3D9), pid: 2 }; s.SetValue(&k, &PROPVARIANT::from(title))?; s.Commit()?; Ok(l)
+} }
+/// Обновляет меню. Возвращает папки, которые человек сам убрал из него: их больше не показываем.
+pub fn jump_list(dirs: &[String], on: bool) -> std::result::Result<Vec<String>, String> {
+    com(); let exe = std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+    (|| unsafe {
+        let d: ICustomDestinationList = CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?; let mut slots = 10u32; let gone: IObjectArray = d.BeginList(&mut slots)?; let mut out: Vec<String> = vec![];
+        for i in 0..gone.GetCount().unwrap_or(0) { if let Ok(l) = gone.GetAt::<IShellLinkW>(i) { let mut b = [0u16; 1024]; if l.GetArguments(&mut b).is_ok() { out.push(s16(&b).trim_matches('"').to_string()); } } }
+        if on { let c: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?; let mut n = 0; for p in dirs { if n >= slots.max(1) { break; } if out.iter().any(|g| crate::guard::same(g, p)) || !p.starts_with(r"\\") && !std::path::Path::new(p).is_dir() { continue; } c.AddObject(&jump_item(&exe, &format!("\"{p}\""), &crate::model::Loc::dir(p).title(), p, dir_icon(p))?)?; n += 1; }
+            // Windows может запрещать такие списки в своих настройках: остальное меню от этого не страдает
+            if n > 0 { if let Err(e) = d.AppendCategory(pc(&w(tr!("Частые папки", "Frequent folders"))), &c.cast::<IObjectArray>()?) { crate::settings::log(format!("частые папки: {e}")); } } }
+        let t: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?; t.AddObject(&jump_item(&exe, "", tr!("Новое окно", "New window"), "", (exe.clone(), 0))?)?; t.AddObject(&jump_item(&exe, "--settings", tr!("Настройки", "Settings"), "", ("shell32.dll".into(), 21))?)?; d.AddUserTasks(&t.cast::<IObjectArray>()?)?;
+        d.CommitList()?; Ok(out)
+    })().map_err(|e: Error| e.to_string())
 }
