@@ -1,3 +1,5 @@
+![XORTEN COMMANDER, a free file manager for Windows](screenshots/cover.png)
+
 # XORTEN COMMANDER
 
 A free file manager for 64-bit Windows 10 and 11, written in Rust. A single portable exe, no installer. English and Russian. Released under 0BSD: do anything you like with it.
@@ -12,6 +14,7 @@ A free file manager for 64-bit Windows 10 and 11, written in Rust. A single port
 - Archives: create and extract ZIP, 7z and TAR.GZ, extract RAR
 - View photos, PDF, FB2, EPUB, DOCX and text in any pane, in a separate preview pane or full screen
 - Search by name and inside files
+- Favorites, a jump list of frequent folders on the taskbar, thumbnails even in the Recycle Bin
 - Drives and system folders are protected from accidental moves and deletion
 - The Windows right-click menu, with the program's own commands on top
 - Three styles: Modern (dark and light), Retro 95, Commander
