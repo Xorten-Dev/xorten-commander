@@ -84,7 +84,7 @@ thread_local! { static CM: std::cell::RefCell<Option<IContextMenu2>> = const { s
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { unsafe { if matches!(m, WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM) { if let Some(c) = CM.with(|c| c.borrow().clone()) { let _ = c.HandleMenuMsg(m, wp, lp); return LRESULT((m != WM_INITMENUPOPUP) as isize); } } DefWindowProcW(h, m, wp, lp) } }
 fn host(owner: isize) -> HWND { thread_local! { static H: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; } H.with(|h| { if h.get() == 0 { unsafe { let i = GetModuleHandleW(None).unwrap_or_default(); let c = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: i.into(), lpszClassName: w!("XortenMenuHost"), ..Default::default() }; RegisterClassW(&c); if let Ok(x) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("XortenMenuHost"), None, WS_POPUP, 0, 0, 0, 0, Some(HWND(owner as _)), None, Some(i.into()), None) { h.set(x.0 as isize); } } } HWND(h.get() as _) }) }
 pub struct NI { pub sub: Vec<NI>, pub text: String, pub icon: Option<Vec<u8>>, pub sep: bool, pub check: bool }
-pub enum Pick { Ours(usize), Verb(String), Done, None, Failed }
+pub enum Pick { Ours(usize), Verb(String), Done, None, Failed, New(std::collections::HashSet<String>) }
 pub fn shift() -> bool { unsafe { GetAsyncKeyState(0x10) < 0 } }
 pub fn menu_px(h: isize) -> i32 { let d = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(HWND(h as _)) }; (16 * d.max(96) as i32 + 48) / 96 }
 /// Тёмные меню Windows включаются только этими безымянными функциями; если их нет, меню останется светлым.
@@ -101,6 +101,8 @@ unsafe fn add_items(m: HMENU, l: &[NI], px: i32, n: &mut u32, pics: &mut Vec<HBI
         if let Some(b) = &i.icon { let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: px, biHeight: -px, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() }; let mut bits = ptr::null_mut(); if let Ok(h) = CreateDIBSection(None, &bi, DIB_RGB_COLORS, &mut bits, None, 0) { ptr::copy_nonoverlapping(b.as_ptr(), bits as *mut u8, b.len().min((px * px * 4) as usize)); let mi = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_BITMAP, hbmpItem: h, ..Default::default() }; let _ = SetMenuItemInfoW(m, pos, true, &mi); pics.push(h); } } pos += 1;
     } pos
 } }
+/// Пункт id лежит во вложенном меню. Для пустого места папки это почти всегда «Создать».
+unsafe fn in_sub(m: HMENU, id: u32) -> bool { unsafe { (0..GetMenuItemCount(Some(m)).max(0)).map(|k| GetSubMenu(m, k)).filter(|h| !h.is_invalid()).any(|h| (0..GetMenuItemCount(Some(h)).max(0)).any(|k| GetMenuItemID(h, k) == id)) } }
 /// Меню Windows для файлов (или для пустого места папки) с нашими пунктами сверху. Звать из главного потока.
 #[allow(clippy::too_many_arguments)]
 pub fn shell_menu(back: Option<&str>, l: &[String], ours: &[NI], px: i32, owner: isize, at: (i32, i32), one_dir: bool) -> Pick {
@@ -112,7 +114,9 @@ pub fn shell_menu(back: Option<&str>, l: &[String], ours: &[NI], px: i32, owner:
         CM.with(|c| *c.borrow_mut() = cm.as_ref().and_then(|c| c.cast().ok())); let h = host(owner); let mut p = POINT { x: at.0, y: at.1 }; let _ = ClientToScreen(ow, &mut p); let _ = SetForegroundWindow(h); let id = TrackPopupMenuEx(m, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0, p.x, p.y, h, None).0 as u32; let _ = PostMessageW(Some(h), WM_NULL, WPARAM(0), LPARAM(0)); let _ = SetForegroundWindow(ow);
         let r = if id == 0 { Pick::None } else if id >= OUR { Pick::Ours((id - OUR) as usize) } else if let Some(cm) = &cm {
             let k = (id - 1) as usize; let v = verb_of(cm, k); let mine = match v.as_str() { "cut" | "copy" | "delete" | "rename" => back.is_none(), "paste" | "newfolder" => back.is_some(), "open" => one_dir, _ => false }; if mine { Pick::Verb(v) } else {
-                let dir = w(back.map(|s| s.to_string()).or(l.first().and_then(|p| crate::model::parent_of(p))).unwrap_or_default().as_str()); let i = CMINVOKECOMMANDINFOEX { cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32, fMask: 0x4000 | 0x2000_0000, hwnd: ow, lpVerb: PCSTR(k as *const u8), lpVerbW: PCWSTR(k as *const u16), lpDirectoryW: pc(&dir), nShow: 1, ptInvoke: p, ..Default::default() }; let _ = cm.InvokeCommand(&i as *const _ as *const CMINVOKECOMMANDINFO); Pick::Done }
+                let dir = w(back.map(|s| s.to_string()).or(l.first().and_then(|p| crate::model::parent_of(p))).unwrap_or_default().as_str()); let i = CMINVOKECOMMANDINFOEX { cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32, fMask: 0x4000 | 0x2000_0000, hwnd: ow, lpVerb: PCSTR(k as *const u8), lpVerbW: PCWSTR(k as *const u16), lpDirectoryW: pc(&dir), nShow: 1, ptInvoke: p, ..Default::default() }; // создают новый файл: запоминаем, что в папке уже было, чтобы потом найти новый и сразу дать его назвать
+                let was = back.filter(|_| v != "newlink" && in_sub(m, id)).map(|d| std::fs::read_dir(crate::sys::long(d)).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default());
+                let _ = cm.InvokeCommand(&i as *const _ as *const CMINVOKECOMMANDINFO); match was { Some(w) => Pick::New(w), None => Pick::Done } }
         } else { Pick::Failed };
         CM.with(|c| *c.borrow_mut() = None); let _ = DestroyMenu(m); for h in pics { let _ = DeleteObject(h.into()); } r
     }

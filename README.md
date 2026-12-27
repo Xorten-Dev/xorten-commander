@@ -12,19 +12,19 @@ A free file manager for 64-bit Windows 10 and 11, written in Rust. A single port
 
 - Two to four panes, in a row or in a square
 - Archives: create and extract ZIP, 7z and TAR.GZ, extract RAR
-- Edit text files in a simple built-in editor (Ctrl+E); encoding and line endings are kept
+- Edit text files right in the pane (Ctrl+E), with line numbers and search; encoding and line endings are kept
 - View photos, Photoshop files, PDF, FB2, EPUB, DOCX and text in any pane, in a separate preview pane or full screen
 - Search by name and inside files
 - Favorites, a jump list of frequent folders on the taskbar, thumbnails even in the Recycle Bin
 - Drives and system folders are protected from accidental moves and deletion
 - The Windows right-click menu, with the program's own commands on top
-- Three styles: Modern (dark and light), Retro 95, Commander
+- Four styles: Liquid Glass (dark and light), Retro 95, Retro 2000, Commander
 - File lists in any installed font and size, with standard Windows (ClearType) text if you prefer it
 - Can open Windows folders by default, including Win+E
 
-| Dark | Light | Commander |
-| --- | --- | --- |
-| ![Dark](screenshots/dark.png) | ![Light](screenshots/light.png) | ![Commander](screenshots/commander.png) |
+| Liquid Glass, dark | Liquid Glass, light | Retro 2000 | Commander |
+| --- | --- | --- | --- |
+| ![Dark](screenshots/dark.png) | ![Light](screenshots/light.png) | ![Retro 2000](screenshots/retro2000.png) | ![Commander](screenshots/commander.png) |
 
 The exe is not signed, so Windows may show a warning the first time you run it.
 
@@ -47,7 +47,7 @@ When building on Linux, run `. ./build.env` in this folder first. The `headers` 
 
 - `app.rs`: main window, keys, menus, dialogs, settings
 - `pane.rs`: file list, address bar, search; `side.rs`: sidebar; `viewer.rs`: photo, PDF, book and text viewer
-- `host.rs`: window and input; `raster.rs`: CPU drawing, no OpenGL or DirectX; `gfx.rs`: styles and icons
+- `host.rs`: window and input; `raster.rs`: CPU drawing, no OpenGL or DirectX; `gfx.rs`: styles and icons; `glass.rs`: Liquid Glass
 - `guard.rs`: rules that block dangerous actions on drives and system folders
 - `psd.rs`: Photoshop previews
 - `edit.rs`: text editor

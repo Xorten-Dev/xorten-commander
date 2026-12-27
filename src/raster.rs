@@ -4,7 +4,7 @@ use egui::{ClippedPrimitive, Color32, ImageData, TextureId, TexturesDelta, epain
 use std::{collections::HashMap, sync::atomic::{AtomicUsize, Ordering::Relaxed}};
 const TW: i32 = 256; const TH: i32 = 64;
 struct Level { w: usize, h: usize, px: Vec<u32> }
-struct Tex { l: Vec<Level>, ver: u64 }
+struct Tex { l: Vec<Level>, ver: u64, solid: bool }
 #[derive(Clone, Copy)] struct V { x: f32, y: f32, u: f32, v: f32, c: Color32 }
 #[derive(Clone, Copy)] enum Kind { Fill(u32), Blit { r: [f32; 4], uv: [f32; 4], c: u32, t: TextureId }, Tri { v: [V; 3], t: Option<TextureId>, flat: bool } }
 struct Op { b: [i32; 4], k: Kind, h: u64 }
@@ -29,8 +29,8 @@ fn mix(h: u64, v: u64) -> u64 { (h.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_
 impl Raster {
     pub fn textures(&mut self, d: &TexturesDelta) {
         for (id, l) in &d.set { for i in l { self.ver += 1; let ImageData::Color(c) = &i.image; let [w, h] = c.size(); let src = c.pixels(); let lut = (*id == TextureId::Managed(0) && crate::gfx::gdi_text(crate::gfx::sk().id)).then(|| { let light = crate::gfx::sk().text.r() < 100; std::array::from_fn::<u8, 256, _>(|i| { let v = i as f32 / 255.0; ((if light { v.powf(0.8) } else { 2.0 * v - v * v }) * 255.0 + 0.5) as u8 }) }); let conv = |c: &Color32| { let [mut r, mut g, mut b, mut a] = c.to_array(); if let Some(l) = &lut { if r == a && g == a && b == a { let k = l[a as usize]; (r, g, b, a) = (k, k, k, k); } } (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32 };
-            if let Some([x, y]) = i.pos { if let Some(t) = self.tex.get_mut(id) { let l = &mut t.l[0]; for j in 0..h { if y + j < l.h && x + w <= l.w { for (d, s) in l.px[(y + j) * l.w + x..][..w].iter_mut().zip(&src[j * w..]) { *d = conv(s); } } } t.ver = self.ver; } continue; }
-            let mut l = vec![Level { w, h, px: src.iter().map(conv).collect() }]; if i.options.mipmap_mode.is_some() { while l.last().unwrap().w.min(l.last().unwrap().h) > 8 { let n = l.last().unwrap().half(); l.push(n); } } self.tex.insert(*id, Tex { l, ver: self.ver }); } }
+            if let Some([x, y]) = i.pos { if let Some(t) = self.tex.get_mut(id) { let l = &mut t.l[0]; for j in 0..h { if y + j < l.h && x + w <= l.w { for (d, s) in l.px[(y + j) * l.w + x..][..w].iter_mut().zip(&src[j * w..]) { *d = conv(s); } } } t.ver = self.ver; t.solid = false; } continue; }
+            let mut l = vec![Level { w, h, px: src.iter().map(conv).collect() }]; if i.options.mipmap_mode.is_some() { while l.last().unwrap().w.min(l.last().unwrap().h) > 8 { let n = l.last().unwrap().half(); l.push(n); } } let solid = l[0].px.iter().all(|c| c >> 24 == 255); self.tex.insert(*id, Tex { l, ver: self.ver, solid }); } }
     }
     pub fn reset(&mut self) { self.hash.fill(0); }
     pub fn free(&mut self, d: &TexturesDelta) { for i in &d.free { self.tex.remove(i); } }
@@ -42,7 +42,9 @@ impl Raster {
         let dirty: Vec<usize> = (0..n).filter(|k| hash[*k] != self.hash[*k]).collect(); self.hash = hash; if dirty.is_empty() { return vec![]; }
         let out = Out(self.px.as_mut_ptr()); let next = AtomicUsize::new(0); let tex = &self.tex; let work = || { let out = &out; loop { let Some(&k) = dirty.get(next.fetch_add(1, Relaxed)) else { break }; let (x, y) = (k as i32 % nx * TW, k as i32 / nx * TH); let t = [x, y, (x + TW).min(w), (y + TH).min(h)];
             // плитки не пересекаются, поэтому потоки пишут каждый в своё место
-            let row = |y: i32, a: i32, b: i32| unsafe { std::slice::from_raw_parts_mut(out.0.add((y * w + a) as usize), (b - a) as usize) }; for y in t[1]..t[3] { row(y, t[0], t[2]).fill(0xFF00_0000); } for i in &bins[k] { let o = &ops[*i as usize]; let b = [o.b[0].max(t[0]), o.b[1].max(t[1]), o.b[2].min(t[2]), o.b[3].min(t[3])]; if b[0] < b[2] && b[1] < b[3] { paint(&o.k, b, tex, &row); } } } };
+            let row = |y: i32, a: i32, b: i32| unsafe { std::slice::from_raw_parts_mut(out.0.add((y * w + a) as usize), (b - a) as usize) }; // всё, что лежит под последней сплошной заливкой на всю плитку, рисовать незачем
+            let full = |o: &Op| o.b[0] <= t[0] && o.b[1] <= t[1] && o.b[2] >= t[2] && o.b[3] >= t[3] && match &o.k { Kind::Fill(c) => c >> 24 == 255, Kind::Blit { c, t, .. } => *c == u32::MAX && tex.get(t).is_some_and(|t| t.solid), _ => false }; let from = bins[k].iter().rposition(|i| full(&ops[*i as usize])); if from.is_none() { for y in t[1]..t[3] { row(y, t[0], t[2]).fill(0xFF00_0000); } }
+            for i in &bins[k][from.unwrap_or(0)..] { let o = &ops[*i as usize]; let b = [o.b[0].max(t[0]), o.b[1].max(t[1]), o.b[2].min(t[2]), o.b[3].min(t[3])]; if b[0] < b[2] && b[1] < b[3] { paint(&o.k, b, tex, &row); } } } };
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(8).min(dirty.len() / 6 + 1); if threads == 1 { work(); } else { std::thread::scope(|s| { for _ in 1..threads { s.spawn(work); } work(); }); }
         let mut r: Vec<[i32; 4]> = vec![]; for k in dirty { let (x, y) = (k as i32 % nx * TW, k as i32 / nx * TH); let q = [x, y, TW.min(w - x), TH.min(h - y)]; match r.last_mut() { Some(l) if l[1] == y && l[0] + l[2] == x => l[2] += q[2], _ => r.push(q) } } r
     }
@@ -67,6 +69,9 @@ fn paint<'a>(k: &Kind, b: [i32; 4], tex: &HashMap<TextureId, Tex>, row: &impl Fn
         Kind::Fill(c) => for y in b[1]..b[3] { let r = row(y, b[0], b[2]); if c >> 24 == 255 { r.fill(c); } else { let k = 255 - (c >> 24); for d in r { *d = c + scale(*d, k); } } },
         Kind::Blit { r, uv, c, t } => { let Some(t) = tex.get(&t) else { return }; let l0 = &t.l[0]; let (sx, sy) = ((uv[2] - uv[0]) * l0.w as f32 / (r[2] - r[0]), (uv[3] - uv[1]) * l0.h as f32 / (r[3] - r[1])); let l = t.level(sx.abs().min(sy.abs())); let (kx, ky) = (l.w as f64 / l0.w as f64, l.h as f64 / l0.h as f64); let (dx, dy) = (sx as f64 * kx, sy as f64 * ky);
             let u0 = uv[0] as f64 * l.w as f64 + (b[0] as f64 + 0.5 - r[0] as f64) * dx; let v0 = uv[1] as f64 * l.h as f64 + (b[1] as f64 + 0.5 - r[1] as f64) * dy; let near = |x: f64| ((x - 0.5) - (x - 0.5).round()).abs() < 0.04; let one = (dx - 1.0).abs() < 2e-3 && (dy - 1.0).abs() < 2e-3 && near(u0) && near(v0) && near(u0 + (b[2] - b[0] - 1) as f64 * dx);
+            // сплошная картинка с увеличением (фон окна): сначала смешиваем две строки источника, потом идём по точкам
+            if t.solid && c == u32::MAX && dx > 0.0 && dx < 1.0 && dy > 0.0 && dy < 1.0 { let cx = |x: i64| x.clamp(0, l.w as i64 - 1) as usize; let cy = |y: i64| y.clamp(0, l.h as i64 - 1) as usize * l.w; let a = ((u0 - 0.5).floor() as i64) - 1; let n = ((b[2] - b[0]) as f64 * dx) as usize + 5; let mut line = vec![0u32; n]; let du = (dx * 65536.0) as i64;
+                for y in b[1]..b[3] { let v = ((v0 + (y - b[1]) as f64 * dy) * 65536.0) as i64 - 32768; let (y0, y1, ky) = (cy(v >> 16), cy((v >> 16) + 1), (v >> 8 & 255) as u32); for (i, q) in line.iter_mut().enumerate() { let x = cx(a + i as i64); *q = lerp(l.px[y0 + x], l.px[y1 + x], ky); } let mut u = (u0 * 65536.0) as i64 - 32768 - (a << 16); for d in row(y, b[0], b[2]) { let i = (u >> 16) as usize; *d = lerp(line[i.min(n - 2)], line[(i + 1).min(n - 1)], (u >> 8 & 255) as u32) | 0xFF00_0000; u += du; } } return; }
             for y in b[1]..b[3] { let v = v0 + (y - b[1]) as f64 * dy; let r = row(y, b[0], b[2]); if one { let vy = (v.floor().max(0.0) as usize).min(l.h - 1); let x0 = u0.floor() as i64; for (i, d) in r.iter_mut().enumerate() { let s = l.px[vy * l.w + (x0 + i as i64).clamp(0, l.w as i64 - 1) as usize]; if s != 0 { put(d, s, c); } } } else { let v = (v * 65536.0) as i64; let mut u = (u0 * 65536.0) as i64; let du = (dx * 65536.0) as i64; for d in r { let s = l.at(u, v); u += du; if s != 0 { put(d, s, c); } } } } }
         Kind::Tri { mut v, t, flat } => {
             let f = |x: f32| (x * 256.0).round() as i64; let area = |v: &[V; 3]| (f(v[1].x) - f(v[0].x)) * (f(v[2].y) - f(v[0].y)) - (f(v[1].y) - f(v[0].y)) * (f(v[2].x) - f(v[0].x)); let mut a = area(&v); if a == 0 { return; } if a < 0 { v.swap(1, 2); a = -a; }
