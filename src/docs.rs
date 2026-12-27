@@ -26,9 +26,11 @@ pub fn detect(b: &[u8]) -> &'static Encoding {
     if art * 3 < caps { win += caps; } if dos > win { IBM866 } else { WINDOWS_1251 }     // C0–DF в 1251 — заглавные, а в 866 — рамки таблиц
 }
 pub fn decode_name(b: &[u8]) -> String { match std::str::from_utf8(b) { Ok(s) => s.into(), Err(_) => detect(b).decode_without_bom_handling(b).0.into_owned() } }
-fn decode(b: &[u8]) -> String {
-    let mut e = detect(b); if e != UTF_16LE && e != UTF_16BE { let h = String::from_utf8_lossy(&b[..b.len().min(200)]).to_lowercase(); if let Some(i) = h.find("encoding=") { let r = &h[i + 10..]; if let Some(x) = r.find(['"', '\'']).and_then(|j| Encoding::for_label(r[..j].as_bytes())) { e = x; } } } e.decode(b).0.trim_start_matches('\u{feff}').to_string()
+/// Кодировка файла с учётом пометки encoding="…" в начале.
+pub fn encoding(b: &[u8]) -> &'static Encoding {
+    let mut e = detect(b); if e != UTF_16LE && e != UTF_16BE { let h = String::from_utf8_lossy(&b[..b.len().min(200)]).to_lowercase(); if let Some(i) = h.find("encoding=") { let r = &h[i + 10..]; if let Some(x) = r.find(['"', '\'']).and_then(|j| Encoding::for_label(r[..j].as_bytes())) { e = x; } } } e
 }
+fn decode(b: &[u8]) -> String { encoding(b).decode(b).0.trim_start_matches('\u{feff}').to_string() }
 fn plain(p: &str) -> Result<Doc, String> {
     let f = File::open(sys::long(p)).map_err(|e| crate::model::io_ru(&e))?; let len = f.metadata().map(|m| m.len()).unwrap_or(0); let mut b = vec![]; f.take(LIMIT).read_to_end(&mut b).map_err(|e| e.to_string())?; let e = ext_of(p);
     let mut d = Doc { mono: kind_of(&e) != Kind::Text || matches!(e.as_str(), ".log" | ".nfo" | ".diz" | ".csv" | ".tsv"), ..Default::default() }; if len > LIMIT { d.notice = Some(tf!("Файл большой, показаны первые {} из {}.", "Large file: showing the first {} of {}.", fmt::size(LIMIT as i64), fmt::size(len as i64))); }

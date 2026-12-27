@@ -4,7 +4,7 @@
 macro_rules! tr { ($r:literal, $e:literal) => { if crate::settings::en() { $e } else { $r } }; }
 /// То же для `format!`.
 macro_rules! tf { ($r:literal, $e:literal $(, $($a:tt)*)?) => { if crate::settings::en() { format!($e $(, $($a)*)?) } else { format!($r $(, $($a)*)?) } }; }
-#[allow(dead_code)] mod arch; #[allow(dead_code)] mod docs; #[allow(dead_code)] mod gfx; #[allow(dead_code)] mod guard; mod host; #[allow(dead_code)] mod model; mod app; mod ops; mod pane; mod pdf; mod psd; mod raster; mod search; #[allow(dead_code)] mod settings; mod side; #[allow(dead_code)] mod sys; mod viewer; #[cfg(windows)] #[allow(dead_code)] mod win;
+#[allow(dead_code)] mod arch; #[allow(dead_code)] mod docs; mod edit; #[allow(dead_code)] mod gfx; #[allow(dead_code)] mod guard; mod host; #[allow(dead_code)] mod model; mod app; mod ops; mod pane; mod pdf; mod psd; mod raster; mod search; #[allow(dead_code)] mod settings; mod side; #[allow(dead_code)] mod sys; mod viewer; #[cfg(windows)] #[allow(dead_code)] mod win;
 mod selftest;
 pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 fn main() {

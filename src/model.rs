@@ -79,6 +79,8 @@ pub fn is_archive(p: &str) -> bool { has(ARC, &ext_of(p)) && !zipped_book(p) }
 pub fn opens_inside(p: &str) -> bool { let e = ext_of(p); has(IMG, &e) || has(BOOK, &e) || has(TXT, &e) || zipped_book(p) }
 /// Открывается ли файл двойным щелчком прямо в программе: у фото своя настройка, у книг и текста своя.
 pub fn goes_inside(p: &str) -> bool { opens_inside(p) && !crate::psd::is(p) && if is_image(p) { !crate::settings::photo_system() } else if has(TXT, &ext_of(p)) { !crate::settings::text_system() } else { st().open_inside } }
+/// Обычный текст или код: такой файл можно править в редакторе.
+pub fn editable(p: &str) -> bool { let e = ext_of(p); has(CODE, &e) || has(TXT, &e) }
 pub fn can_preview(p: &str) -> bool { opens_inside(p) || has(CODE, &ext_of(p)) }
 
 pub mod fmt {

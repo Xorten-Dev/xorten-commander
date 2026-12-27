@@ -11,7 +11,7 @@ cfg!(Settings {
     row_ratios: Vec<f32> = vec![1.0; 4], grid_ratios: Vec<f32> = vec![1.0; 6], side_width: f32 = 220.0, side_locked: bool = false, side_scale: f32 = 1.0,
     panes: Vec<PaneCfg> = vec![], side: Vec<Side> = vec![], favorites: Vec<Fav> = vec![], col_widths: Vec<f32> = vec![84.0, 126.0, 120.0, 200.0],
     show_hidden: bool = false, hidden_dirs: HashMap<String, bool> = HashMap::new(), hover_tip: bool = true, icon_set: u8 = 0, show_ext: bool = true, ask_on_drop: bool = true, confirm_delete: bool = true, open_inside: bool = true, photo_system: Option<bool> = None, text_system: Option<bool> = None, archive_system: bool = false, view_part: f32 = 0.0, full_row: bool = false,
-    preview_pane: i32 = -1, last_preview_pane: i32 = 1, new_pane: String = "::pc".into(), reader_font: f32 = 17.0, read_pos: HashMap<String, f64> = HashMap::new(), jump_list: bool = true, zebra: f32 = 1.0, visits: HashMap<String, (f64, i64)> = HashMap::new(),
+    preview_pane: i32 = -1, last_preview_pane: i32 = 1, new_pane: String = "::pc".into(), reader_font: f32 = 17.0, edit_wrap: bool = true, read_pos: HashMap<String, f64> = HashMap::new(), jump_list: bool = true, zebra: f32 = 1.0, visits: HashMap<String, (f64, i64)> = HashMap::new(),
     win: Option<[f32; 4]> = None, max: bool = false,
 });
 pub const SIDE: [&str; 10] = ["desktop", "downloads", "documents", "pictures", "music", "videos", "fav", "pc", "net", "bin"];

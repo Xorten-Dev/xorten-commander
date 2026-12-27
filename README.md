@@ -12,6 +12,7 @@ A free file manager for 64-bit Windows 10 and 11, written in Rust. A single port
 
 - Two to four panes, in a row or in a square
 - Archives: create and extract ZIP, 7z and TAR.GZ, extract RAR
+- Edit text files in a simple built-in editor (Ctrl+E); encoding and line endings are kept
 - View photos, Photoshop files, PDF, FB2, EPUB, DOCX and text in any pane, in a separate preview pane or full screen
 - Search by name and inside files
 - Favorites, a jump list of frequent folders on the taskbar, thumbnails even in the Recycle Bin
@@ -49,6 +50,7 @@ When building on Linux, run `. ./build.env` in this folder first. The `headers` 
 - `host.rs`: window and input; `raster.rs`: CPU drawing, no OpenGL or DirectX; `gfx.rs`: styles and icons
 - `guard.rs`: rules that block dangerous actions on drives and system folders
 - `psd.rs`: Photoshop previews
+- `edit.rs`: text editor
 - `ops.rs`: copy, move, delete, Recycle Bin, undo
 - `arch.rs`: archives; `search.rs`: search; `docs.rs`: books and documents; `pdf.rs`: PDF
 - `win.rs`: everything specific to Windows
